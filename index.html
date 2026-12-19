@@ -46,7 +46,7 @@
     margin-bottom: 12px;
   }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  button, select, input {
+  button, select, input, textarea {
     background: var(--card2);
     color: var(--txt);
     border: 1px solid var(--border);
@@ -73,7 +73,6 @@
   }
   #status { font-family: monospace; font-size: 12px; color: #86efac; margin-top: 8px; white-space: pre-wrap; }
 
-  /* NSE-style Option Chain Table with clear CE | STRIKE | PE gaps & dividers */
   .table-wrap {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
@@ -152,8 +151,8 @@
 
 <div class="top">
   <div>
-    <h1>NSE Option Chain OCR & Greeks Terminal</h1>
-    <div class="sub">NIFTY • BANKNIFTY • SENSEX • PRO — Local Tesseract.js v5 + Black-Scholes Greeks fallback</div>
+    <h1>NSE Option Chain OCR &amp; Greeks Terminal</h1>
+    <div class="sub">NIFTY • BANKNIFTY • SENSEX • PRO — Local OCR + Manual CSV + Black-Scholes Greeks</div>
   </div>
   <span id="meta" class="pill">0 strikes | Idle</span>
 </div>
@@ -163,12 +162,15 @@
     <button id="btnStart" class="start">▶ Live OCR</button>
     <button id="btnStop" class="stop" disabled>⏹ Stop</button>
     <button id="btnShot" class="sec">🖼 Screenshot</button>
+    <button id="btnImportCsv" class="dark">📥 Import CSV</button>
     <button id="btnDemo" class="dark">⚡ Load Sample</button>
+    <button id="btnResetCrop" class="dark">↺ Reset Crop</button>
     <button id="btnCsv" class="dark">⬇ CSV</button>
     <button id="btnJson" class="dark">⬇ JSON</button>
     <button id="btnCopy" class="dark">📋 Copy</button>
   </div>
   <input id="fileInput" type="file" accept="image/*" style="display:none">
+  <input id="csvInput" type="file" accept=".csv,text/csv" style="display:none">
 
   <div class="grid">
     <div>
@@ -185,10 +187,10 @@
     <div><label>Risk-Free Rate %</label><input id="rate" type="number" value="6.5" step="0.1"></div>
     <div><label>Interval (sec)</label><input id="interval" type="number" value="4" min="1" max="60"></div>
     <div>
-      <label>OCR Lang & Preprocess</label>
+      <label>OCR Lang &amp; Preprocess</label>
       <div class="row" style="gap:4px;">
         <select id="lang" style="flex:1;"><option value="eng">eng</option><option value="eng+hin">eng+hin</option></select>
-        <label style="margin:0;display:flex;align-items:center;gap:4px;"><input id="prep" type="checkbox" checked>Prep</label>
+        <label style="margin:0;display:flex;align-items:center;gap:4px;"><input id="prep" type="checkbox">Prep</label>
       </div>
     </div>
   </div>
@@ -202,7 +204,7 @@
 
   <video id="video" playsinline muted></video>
   <canvas id="canvas"></canvas>
-  <div id="status">Ready — Live OCR, Screenshot, ya Load Sample dabayein.</div>
+  <div id="status">Ready — Live OCR, Screenshot, Import CSV, ya Load Sample dabayein.</div>
 </div>
 
 <div class="card">
@@ -235,6 +237,16 @@
 </div>
 
 <div class="card">
+  <label>Manual CSV Paste</label>
+  <textarea id="csvPaste" rows="4" style="width:100%;font-family:monospace;font-size:11px;" placeholder="strike,ce_oi,ce_iv,ce_delta,ce_theta,ce_gamma,ce_vega,ce_ltp,pe_ltp,pe_vega,pe_gamma,pe_theta,pe_delta,pe_iv,pe_oi
+24500,2100000,13.1,0.52,-18.4,0.0012,14.2,215.4,198.2,14.1,0.0012,-17.8,-0.48,13.8,2280000"></textarea>
+  <div class="row" style="margin-top:8px;">
+    <button id="btnLoadPaste" class="sec">⚡ Load Pasted CSV</button>
+    <button id="btnFillTemplate" class="dark">📄 Fill Sample CSV</button>
+  </div>
+</div>
+
+<div class="card">
   <div class="row" style="margin-bottom:6px;">
     <strong>JSON Snapshot</strong>
     <span id="pcr" class="pill" style="margin-left:auto;">PCR: -</span>
@@ -258,6 +270,13 @@ function syncCropLabels(){
 ["cropX","cropY","cropW","cropH"].forEach(id => $(id).addEventListener("input", syncCropLabels));
 syncCropLabels();
 
+$("btnResetCrop").onclick = () => {
+  $("cropX").value = 0; $("cropY").value = 0;
+  $("cropW").value = 100; $("cropH").value = 100;
+  syncCropLabels();
+  setStatus("Crop reset to full frame (0, 0, 100, 100).");
+};
+
 $("indexPreset").addEventListener("change", e => {
   const opt = e.target.selectedOptions[0];
   if (opt.value !== "PRO") $("spot").value = opt.dataset.spot;
@@ -276,10 +295,14 @@ async function getWorker(){
 }
 
 function drawPreprocessed(src, sw, sh){
-  const sx = Math.floor(sw * (+$("cropX").value / 100));
-  const sy = Math.floor(sh * (+$("cropY").value / 100));
-  const cw = Math.max(10, Math.floor(sw * (+$("cropW").value / 100)));
-  const ch = Math.max(10, Math.floor(sh * (+$("cropH").value / 100)));
+  const xPct = +$("cropX").value / 100;
+  const yPct = +$("cropY").value / 100;
+  const wPct = Math.min(1 - xPct, +$("cropW").value / 100);
+  const hPct = Math.min(1 - yPct, +$("cropH").value / 100);
+  const sx = Math.floor(sw * xPct);
+  const sy = Math.floor(sh * yPct);
+  const cw = Math.max(10, Math.floor(sw * wPct));
+  const ch = Math.max(10, Math.floor(sh * hPct));
   canvas.width = cw; canvas.height = ch;
   ctx.drawImage(src, sx, sy, cw, ch, 0, 0, cw, ch);
 
@@ -294,7 +317,6 @@ function drawPreprocessed(src, sw, sh){
   ctx.putImageData(img, 0, 0);
 }
 
-// Normal CDF & PDF for Black-Scholes Greeks fallback
 function normPdf(x){ return Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI); }
 function normCdf(x){
   const t = 1 / (1 + 0.2316419 * Math.abs(x));
@@ -361,6 +383,46 @@ function parseChain(text){
   return rows;
 }
 
+function parseCsvRows(text){
+  const spot = +$("spot").value || 24500;
+  const dte = +$("dte").value || 5;
+  const r = (+$("rate").value || 6.5) / 100;
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (!lines.length) return [];
+  const startIdx = /^strike\b/i.test(lines[0]) ? 1 : 0;
+
+  return lines.slice(startIdx).map(line => {
+    const c = line.split(",").map(x => x.trim());
+    const n = i => (c[i] === "" || c[i] === undefined || c[i] === "-" || c[i] === "null") ? null : Number(c[i]);
+    const strike = n(0);
+    const ceIv = n(2) ?? 15;
+    const peIv = n(13) ?? 15;
+    const ceBs = Number.isFinite(strike) ? bsGreeks("CE", spot, strike, dte, r, ceIv) : {};
+    const peBs = Number.isFinite(strike) ? bsGreeks("PE", spot, strike, dte, r, peIv) : {};
+    return {
+      strike,
+      ce: {
+        oi: n(1),
+        iv: ceIv,
+        delta: n(3) ?? ceBs.delta,
+        theta: n(4) ?? ceBs.theta,
+        gamma: n(5) ?? ceBs.gamma,
+        vega:  n(6) ?? ceBs.vega,
+        ltp: n(7)
+      },
+      pe: {
+        ltp: n(8),
+        vega:  n(9)  ?? peBs.vega,
+        gamma: n(10) ?? peBs.gamma,
+        theta: n(11) ?? peBs.theta,
+        delta: n(12) ?? peBs.delta,
+        iv: peIv,
+        oi: n(14)
+      }
+    };
+  }).filter(row => Number.isFinite(row.strike)).sort((a,b) => a.strike - b.strike);
+}
+
 function fmt(v, d=1){ return (v === null || v === undefined || Number.isNaN(v)) ? "-" : Number(v).toLocaleString("en-IN", { maximumFractionDigits: d }); }
 
 function renderChain(rows){
@@ -372,7 +434,7 @@ function renderChain(rows){
   let sumCeOi = 0, sumPeOi = 0;
   const body = $("ocBody");
   if (!rows.length){
-    body.innerHTML = '<tr><td colspan="15" style="text-align:center;color:var(--muted);padding:18px;">No strikes matched preset range.</td></tr>';
+    body.innerHTML = '<tr><td colspan="15" style="text-align:center;color:var(--muted);padding:18px;">No strikes matched.</td></tr>';
     $("pcr").textContent = "PCR: -";
     return;
   }
@@ -465,6 +527,31 @@ $("fileInput").onchange = e => {
     await runOcrCycle();
   };
   img.src = URL.createObjectURL(f);
+};
+
+$("btnImportCsv").onclick = () => $("csvInput").click();
+$("csvInput").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const rows = parseCsvRows(await f.text());
+  renderChain(rows);
+  setStatus(`CSV imported: ${rows.length} strikes.`);
+};
+
+$("btnLoadPaste").onclick = () => {
+  const rows = parseCsvRows($("csvPaste").value || "");
+  renderChain(rows);
+  setStatus(`Pasted CSV loaded: ${rows.length} strikes.`);
+};
+
+$("btnFillTemplate").onclick = () => {
+  const s = +$("spot").value || 24500;
+  $("csvPaste").value = [
+    "strike,ce_oi,ce_iv,ce_delta,ce_theta,ce_gamma,ce_vega,ce_ltp,pe_ltp,pe_vega,pe_gamma,pe_theta,pe_delta,pe_iv,pe_oi",
+    `${s-100},1250000,14.2,,,,,,92.1,,,,,15.8,980000`,
+    `${s},2100000,13.1,,,,,,215.4,,,,,14.4,2280000`,
+    `${s+100},980000,14.5,,,,,,418.5,,,,,15.7,3410000`
+  ].join("\n");
+  setStatus("Template filled — Load Pasted CSV dabayein.");
 };
 
 $("btnDemo").onclick = () => {
